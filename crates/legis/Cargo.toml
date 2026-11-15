@@ -8,5 +8,7 @@ license.workspace = true
 [dependencies]
 jiff.workspace = true
 legis-core.workspace = true
+log.workspace = true
+serde.workspace = true
 thiserror.workspace = true
 ureq.workspace = true

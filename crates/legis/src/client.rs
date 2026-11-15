@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 use legis_core::http::{ApiKey, Endpoint, HttpRequest, HttpResponse, decode, request};
 use legis_core::page::Paged;
 use legis_core::policy::{Decision, Pacer, RetryPolicy};
+use log::{debug, warn};
 
 use crate::error::{Error, Result};
 
@@ -70,9 +71,13 @@ impl Client {
         let mut retries = 0;
         loop {
             thread::sleep(self.pacer.delay(Instant::now()));
+            debug!("GET {}", req.url);
+            let started = Instant::now();
             let resp = self.send(req)?;
+            debug!("{} {} in {:?}", resp.status, req.url, started.elapsed());
             match self.retry.decide(resp.status, retries) {
                 Decision::RetryAfter(delay) => {
+                    warn!("{} from {}, retrying in {delay:?}", resp.status, req.url);
                     thread::sleep(delay);
                     retries += 1;
                 }

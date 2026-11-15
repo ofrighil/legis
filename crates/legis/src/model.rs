@@ -4,6 +4,7 @@ use legis_core::ids::{BillId, BioguideId, Chamber, Congress, IdError};
 use legis_core::name::Name;
 use legis_core::party::Party;
 use legis_core::state::{State, StateError};
+use serde::Serialize;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModelError {
@@ -23,7 +24,7 @@ pub enum ModelError {
     },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Member {
     pub id: BioguideId,
     pub name: String,
@@ -38,7 +39,7 @@ pub struct Member {
     pub details: Option<MemberDetails>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct MemberDetails {
     pub honorific: Option<String>,
     pub party_code: String,
@@ -50,13 +51,13 @@ pub struct MemberDetails {
     pub cosponsored_count: Option<u32>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Office {
     pub address: String,
     pub phone: String,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct Term {
     pub chamber: Chamber,
     pub congress: Option<Congress>,
@@ -213,4 +214,15 @@ fn missing(member: &BioguideId, field: &'static str) -> ModelError {
         member: member.clone(),
         field,
     }
+}
+
+pub fn ordinal(n: u16) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (_, 11..=13) => "th",
+        (1, _) => "st",
+        (2, _) => "nd",
+        (3, _) => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}")
 }

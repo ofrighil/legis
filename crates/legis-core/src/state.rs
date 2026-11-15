@@ -1,8 +1,17 @@
 use std::str::FromStr;
 
+use serde::{Serialize, Serializer};
+
 #[derive(Debug, thiserror::Error)]
 #[error("unknown state {0:?}")]
 pub struct StateError(String);
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum HouseSeat {
+    Voting,
+    Delegate,
+    ResidentCommissioner,
+}
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum State {
@@ -124,6 +133,18 @@ impl State {
         Self::Wyoming,
     ];
 
+    pub fn house_seat(self) -> HouseSeat {
+        match self {
+            Self::AmericanSamoa
+            | Self::DistrictOfColumbia
+            | Self::Guam
+            | Self::NorthernMarianaIslands
+            | Self::VirginIslands => HouseSeat::Delegate,
+            Self::PuertoRico => HouseSeat::ResidentCommissioner,
+            _ => HouseSeat::Voting,
+        }
+    }
+
     pub fn code(self) -> &'static str {
         self.info().0
     }
@@ -191,6 +212,12 @@ impl State {
             Self::Wisconsin => ("WI", "Wisconsin"),
             Self::Wyoming => ("WY", "Wyoming"),
         }
+    }
+}
+
+impl Serialize for State {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.code())
     }
 }
 

@@ -2,7 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use jiff::civil::Date;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 
 #[derive(Debug, thiserror::Error)]
 pub enum IdError {
@@ -42,6 +42,12 @@ impl FromStr for BioguideId {
     }
 }
 
+impl Serialize for BioguideId {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
 impl AsRef<str> for BioguideId {
     fn as_ref(&self) -> &str {
         &self.0
@@ -55,6 +61,12 @@ pub struct Congress(u16);
 impl fmt::Display for Congress {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         self.0.fmt(f)
+    }
+}
+
+impl Serialize for Congress {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u16(self.0)
     }
 }
 
@@ -93,6 +105,15 @@ impl Congress {
 
     pub fn current(today: Date) -> Self {
         Self::for_date(today)
+    }
+
+    pub fn session_for(date: Date) -> u8 {
+        // Sessions start January 3 by default: odd years hold the 1st
+        // session, even years the 2nd. Congress can move the start by law,
+        // and special sessions aren't counted.
+        let started_this_year = date.month() > 1 || date.day() >= 3;
+        let odd_year = date.year() % 2 != 0;
+        if odd_year == started_this_year { 1 } else { 2 }
     }
 }
 
@@ -197,7 +218,7 @@ impl FromStr for BillId {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize)]
 pub enum Chamber {
     House,
     Senate,
