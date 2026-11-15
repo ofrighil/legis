@@ -14,6 +14,8 @@ pub enum IdError {
     BillId(String),
     #[error("invalid congress {0}: must be at least 1")]
     Congress(u16),
+    #[error("invalid chamber {0:?}")]
+    Chamber(String),
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -192,5 +194,23 @@ impl FromStr for BillId {
             })
         };
         parse().ok_or_else(|| IdError::BillId(s.to_owned()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Chamber {
+    House,
+    Senate,
+}
+
+impl FromStr for Chamber {
+    type Err = IdError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "House of Representatives" => Ok(Self::House),
+            "Senate" => Ok(Self::Senate),
+            _ => Err(IdError::Chamber(s.to_owned())),
+        }
     }
 }

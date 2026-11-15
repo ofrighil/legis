@@ -1,3 +1,4 @@
+use std::fmt;
 use std::str::FromStr;
 
 const SUFFIXES: [&str; 5] = ["Jr.", "Sr.", "II", "III", "IV"];
@@ -43,6 +44,16 @@ impl FromStr for Name {
             first,
             suffix,
         })
+    }
+}
+
+impl fmt::Display for Name {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{} {}", self.first, self.last)?;
+        if let Some(suffix) = &self.suffix {
+            write!(f, " {suffix}")?;
+        }
+        Ok(())
     }
 }
 

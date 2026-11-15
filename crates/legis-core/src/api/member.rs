@@ -48,6 +48,7 @@ pub struct PartyHistory {
     pub party_abbreviation: String,
     pub party_name: String,
     pub start_year: u16,
+    pub end_year: Option<u16>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,10 +68,10 @@ pub struct Term {
 #[serde(rename_all = "camelCase")]
 pub struct AddressInformation {
     pub office_address: String,
-    pub city: Option<String>,
-    pub district: Option<String>,
-    pub phone_number: Option<String>,
-    pub zip_code: Option<u32>,
+    pub city: String,
+    pub district: String,
+    pub phone_number: String,
+    pub zip_code: u32,
 }
 
 #[derive(Debug, Deserialize)]

@@ -4,6 +4,8 @@ pub enum Error {
     Core(#[from] legis_core::error::Error),
     #[error("request to {url} failed: {message}")]
     Transport { url: String, message: String },
+    #[error(transparent)]
+    Model(#[from] crate::model::ModelError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

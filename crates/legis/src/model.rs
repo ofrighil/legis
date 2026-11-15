@@ -1,0 +1,216 @@
+use jiff::civil::Date;
+use legis_core::api::member::{MemberDetail, MemberItem, SponsoredItem};
+use legis_core::ids::{BillId, BioguideId, Chamber, Congress, IdError};
+use legis_core::name::Name;
+use legis_core::party::Party;
+use legis_core::state::{State, StateError};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ModelError {
+    #[error(transparent)]
+    Id(#[from] IdError),
+    #[error("member {member}: {source}")]
+    State {
+        member: BioguideId,
+        source: StateError,
+    },
+    #[error("member {member}: {source}")]
+    Chamber { member: BioguideId, source: IdError },
+    #[error("member {member} has no {field}")]
+    Missing {
+        member: BioguideId,
+        field: &'static str,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Member {
+    pub id: BioguideId,
+    pub name: String,
+    pub name_inverted: String,
+    pub party: Party,
+    pub state: State,
+    pub district: Option<u8>,
+    pub chamber: Chamber,
+    pub image_url: Option<String>,
+    pub terms: Vec<Term>,
+    pub is_current: bool,
+    pub details: Option<MemberDetails>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MemberDetails {
+    pub honorific: Option<String>,
+    pub party_code: String,
+    pub member_type: String,
+    pub birth_year: Option<u16>,
+    pub official_url: Option<String>,
+    pub office: Option<Office>,
+    pub sponsored_count: Option<u32>,
+    pub cosponsored_count: Option<u32>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Office {
+    pub address: String,
+    pub phone: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Term {
+    pub chamber: Chamber,
+    pub congress: Option<Congress>,
+    pub start_year: u16,
+    pub end_year: Option<u16>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Bill {
+    pub id: BillId,
+    pub title: Option<String>,
+    pub introduced: Date,
+    pub policy_area: Option<String>,
+    pub latest_action: Option<(Date, String)>,
+}
+
+impl Member {
+    pub fn from_list(item: &MemberItem) -> Result<Self, ModelError> {
+        let id: BioguideId = item.bioguide_id.parse()?;
+        let terms = item
+            .terms
+            .item
+            .iter()
+            .map(|t| {
+                Ok(Term {
+                    chamber: parse_chamber(&id, &t.chamber)?,
+                    congress: None,
+                    start_year: t.start_year,
+                    end_year: t.end_year,
+                })
+            })
+            .collect::<Result<Vec<_>, ModelError>>()?;
+        let chamber = latest(&id, &terms)?.chamber;
+        let state = parse_state(&id, &item.state)?;
+        let name = item
+            .name
+            .parse::<Name>()
+            .map_or_else(|_| item.name.clone(), |name| name.to_string());
+        let Ok(party) = item.party_name.parse::<Party>();
+
+        Ok(Self {
+            id,
+            name,
+            name_inverted: item.name.clone(),
+            party,
+            state,
+            district: item.district,
+            chamber,
+            image_url: item.depiction.as_ref().and_then(|d| d.image_url.clone()),
+            terms,
+            is_current: true,
+            details: None,
+        })
+    }
+
+    pub fn from_detail(detail: &MemberDetail) -> Result<Self, ModelError> {
+        let id: BioguideId = detail.bioguide_id.parse()?;
+        let terms = detail
+            .terms
+            .iter()
+            .map(|t| {
+                Ok(Term {
+                    chamber: parse_chamber(&id, &t.chamber)?,
+                    congress: Some(t.congress),
+                    start_year: t.start_year,
+                    end_year: t.end_year,
+                })
+            })
+            .collect::<Result<Vec<_>, ModelError>>()?;
+        let chamber = latest(&id, &terms)?.chamber;
+        let member_type = detail
+            .terms
+            .last()
+            .map(|t| t.member_type.clone())
+            .ok_or_else(|| missing(&id, "terms"))?;
+        let state = parse_state(&id, &detail.state)?;
+        // partyHistory isn't ordered; the current entry is the open-ended one.
+        let current_party = detail
+            .party_history
+            .iter()
+            .max_by_key(|p| (p.end_year.is_none(), p.start_year))
+            .ok_or_else(|| missing(&id, "party history"))?;
+        let Ok(party) = current_party.party_name.parse::<Party>();
+
+        Ok(Self {
+            id,
+            name: detail.direct_order_name.clone(),
+            name_inverted: detail.inverted_order_name.clone(),
+            party,
+            state,
+            district: detail.district,
+            chamber,
+            image_url: detail.depiction.as_ref().and_then(|d| d.image_url.clone()),
+            terms,
+            is_current: detail.current_member,
+            details: Some(MemberDetails {
+                honorific: detail.honorific_name.clone(),
+                party_code: current_party.party_abbreviation.clone(),
+                member_type,
+                birth_year: detail.birth_year.as_deref().and_then(|y| y.parse().ok()),
+                official_url: detail.official_website_url.clone(),
+                office: detail.address_information.as_ref().map(|a| Office {
+                    address: a.office_address.clone(),
+                    phone: a.phone_number.clone(),
+                }),
+                sponsored_count: detail.sponsored_legislation.as_ref().map(|c| c.count),
+                cosponsored_count: detail.cosponsored_legislation.as_ref().map(|c| c.count),
+            }),
+        })
+    }
+}
+
+impl Bill {
+    pub fn from_sponsored(item: &SponsoredItem) -> Option<Self> {
+        let kind = item.kind?;
+        let number = item.number.as_deref()?.parse().ok()?;
+        Some(Self {
+            id: BillId {
+                congress: item.congress,
+                kind,
+                number,
+            },
+            title: item.title.clone(),
+            introduced: item.introduced_date,
+            policy_area: item.policy_area.as_ref().map(|p| p.name.clone()),
+            latest_action: item
+                .latest_action
+                .as_ref()
+                .map(|a| (a.action_date, a.text.clone())),
+        })
+    }
+}
+
+fn parse_chamber(member: &BioguideId, s: &str) -> Result<Chamber, ModelError> {
+    s.parse().map_err(|source| ModelError::Chamber {
+        member: member.clone(),
+        source,
+    })
+}
+
+fn parse_state(member: &BioguideId, s: &str) -> Result<State, ModelError> {
+    s.parse().map_err(|source| ModelError::State {
+        member: member.clone(),
+        source,
+    })
+}
+
+fn latest<'a>(member: &BioguideId, terms: &'a [Term]) -> Result<&'a Term, ModelError> {
+    terms.last().ok_or_else(|| missing(member, "terms"))
+}
+
+fn missing(member: &BioguideId, field: &'static str) -> ModelError {
+    ModelError::Missing {
+        member: member.clone(),
+        field,
+    }
+}
