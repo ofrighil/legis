@@ -25,7 +25,7 @@ impl Client {
     pub fn new(pacer: Pacer, retry: RetryPolicy) -> Self {
         let agent = ureq::Agent::config_builder()
             .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_global(Some(Duration::from_secs(30)))
+            .timeout_global(Some(Duration::from_secs(120)))
             .http_status_as_error(false)
             .user_agent(concat!("legis/", env!("CARGO_PKG_VERSION")))
             .build()

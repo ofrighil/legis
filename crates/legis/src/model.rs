@@ -182,7 +182,7 @@ impl Bill {
             },
             title: item.title.clone(),
             introduced: item.introduced_date,
-            policy_area: item.policy_area.as_ref().map(|p| p.name.clone()),
+            policy_area: item.policy_area.as_ref().and_then(|p| p.name.clone()),
             latest_action: item
                 .latest_action
                 .as_ref()

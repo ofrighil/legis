@@ -26,5 +26,5 @@ pub struct LatestAction {
 
 #[derive(Debug, Deserialize)]
 pub struct PolicyArea {
-    pub name: String,
+    pub name: Option<String>,
 }

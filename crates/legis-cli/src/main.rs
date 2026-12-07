@@ -1,8 +1,10 @@
 use std::error::Error as _;
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use legis::client::Client;
 use legis::model::{Member, ordinal};
@@ -10,6 +12,7 @@ use legis::service::{Cached, Legis};
 use legis_core::http::ApiKey;
 use legis_core::ids::{BioguideId, Chamber, Congress};
 use legis_core::state::HouseSeat;
+use legis_report::member::MemberReport;
 use serde::Serialize;
 
 #[derive(Parser)]
@@ -33,6 +36,26 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Write a PDF report for one member
+    Report {
+        id: BioguideId,
+        /// Output file [default: ./<ID>.pdf, or ./<ID>.json with --data-only]
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Write the report's JSON data instead of the PDF
+        #[arg(long)]
+        data_only: bool,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+enum CliError {
+    #[error(transparent)]
+    Legis(#[from] legis::error::Error),
+    #[error(transparent)]
+    Report(#[from] legis_report::Error),
+    #[error("writing {}", path.display())]
+    Write { path: PathBuf, source: io::Error },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -96,7 +119,7 @@ struct MemberList {
     members: Vec<Member>,
 }
 
-fn run(legis: &mut Legis, command: Command) -> legis::error::Result<Vec<String>> {
+fn run(legis: &mut Legis, command: Command) -> Result<Vec<String>, CliError> {
     let mut out = Vec::new();
     match command {
         Command::Members { chamber, json } => {
@@ -146,6 +169,25 @@ fn run(legis: &mut Legis, command: Command) -> legis::error::Result<Vec<String>>
             } else {
                 render_member(&mut out, &member.value);
             }
+        }
+        Command::Report {
+            id,
+            output,
+            data_only,
+        } => {
+            let member = legis.member(&id)?;
+            let bills = legis.recent_sponsored(&id)?;
+            let report = MemberReport::new(&member, &bills, Timestamp::now());
+            let (bytes, extension) = if data_only {
+                (legis_report::data_json(&report)?, "json")
+            } else {
+                (legis_report::render(&report)?, "pdf")
+            };
+            let path = output.unwrap_or_else(|| PathBuf::from(format!("{id}.{extension}")));
+            if let Err(source) = std::fs::write(&path, bytes) {
+                return Err(CliError::Write { path, source });
+            }
+            out.push(format!("wrote {}", path.display()));
         }
     }
     Ok(out)

@@ -16,5 +16,7 @@ env_logger.workspace = true
 jiff.workspace = true
 legis.workspace = true
 legis-core.workspace = true
+legis-report.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
