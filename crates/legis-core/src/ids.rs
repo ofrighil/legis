@@ -224,6 +224,15 @@ pub enum Chamber {
     Senate,
 }
 
+impl Chamber {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::House => "House of Representatives",
+            Self::Senate => "Senate",
+        }
+    }
+}
+
 impl FromStr for Chamber {
     type Err = IdError;
 

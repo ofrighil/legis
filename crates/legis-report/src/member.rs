@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use legis::model::{Bill, Member, Term};
-use legis::service::Cached;
+use legis::service::Snapshot;
 use legis_core::ids::{BioguideId, Chamber, Congress};
 use legis_core::party::Party;
 use legis_core::state::HouseSeat;
@@ -62,8 +62,8 @@ pub struct ReportBill {
 
 impl MemberReport {
     pub fn new(
-        member: &Cached<Member>,
-        bills: &Cached<Vec<Bill>>,
+        member: &Snapshot<Member>,
+        bills: &Snapshot<Vec<Bill>>,
         generated_at: Timestamp,
     ) -> Self {
         let as_of = member.as_of.min(bills.as_of);

@@ -1,5 +1,3 @@
-use std::cmp::Reverse;
-
 use jiff::Timestamp;
 use legis_core::api::member;
 use legis_core::http::ApiKey;
@@ -8,59 +6,82 @@ use legis_core::page::Page;
 use log::debug;
 use serde::Serialize;
 
-use crate::client::Client;
+use crate::client::{Client, Fetched};
 use crate::error::Result;
 use crate::model::{Bill, Member};
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Snapshot<T> {
+    pub value: T,
+    pub as_of: Timestamp,
+}
+
+// A raw response as received, keyed by its canonical (key-free) URL.
+#[derive(Clone, Debug)]
+pub struct Raw {
+    pub url: String,
+    pub status: u16,
+    pub body: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Sourced<T> {
+    pub value: T,
+    pub raw: Vec<Raw>,
+}
+
+pub trait Source {
+    fn current_members(&mut self) -> Result<Sourced<Vec<Member>>>;
+    fn member(&mut self, id: &BioguideId) -> Result<Sourced<Member>>;
+    fn sponsored(&mut self, id: &BioguideId) -> Result<Sourced<Vec<Bill>>>;
+}
 
 pub struct Legis {
     client: Client,
     api_key: ApiKey,
 }
 
-#[derive(Clone, Debug, Serialize)]
-pub struct Cached<T> {
-    pub value: T,
-    pub as_of: Timestamp,
-}
-
 impl Legis {
     pub fn new(client: Client, api_key: ApiKey) -> Self {
         Self { client, api_key }
     }
+}
 
-    pub fn current_members(&mut self) -> Result<Cached<Vec<Member>>> {
+impl Source for Legis {
+    fn current_members(&mut self) -> Result<Sourced<Vec<Member>>> {
         let list = member::List {
             current_member: true,
             page: Page::default(),
         };
         let pages = self.client.fetch_all(&self.api_key, &list)?;
+        let (pages, raw): (Vec<_>, Vec<_>) = pages.into_iter().map(split).unzip();
         let members = pages
             .iter()
-            .flat_map(|page| &page.value.members)
+            .flat_map(|page| &page.members)
             .map(Member::from_list)
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(Cached {
+        Ok(Sourced {
             value: members,
-            as_of: Timestamp::now(),
+            raw,
         })
     }
 
-    pub fn member(&mut self, id: &BioguideId) -> Result<Cached<Member>> {
-        let fetched = self.client.fetch(&self.api_key, &member::Get(id.clone()))?;
-        Ok(Cached {
-            value: Member::from_detail(&fetched.value.member)?,
-            as_of: Timestamp::now(),
+    fn member(&mut self, id: &BioguideId) -> Result<Sourced<Member>> {
+        let (response, raw) = split(self.client.fetch(&self.api_key, &member::Get(id.clone()))?);
+        Ok(Sourced {
+            value: Member::from_detail(&response.member)?,
+            raw: vec![raw],
         })
     }
 
-    pub fn recent_sponsored(&mut self, id: &BioguideId) -> Result<Cached<Vec<Bill>>> {
+    fn sponsored(&mut self, id: &BioguideId) -> Result<Sourced<Vec<Bill>>> {
         let endpoint = member::SponsoredLegislation {
             id: id.clone(),
             page: Page::default(),
         };
-        let fetched = self.client.fetch(&self.api_key, &endpoint)?;
-        let items = &fetched.value.sponsored_legislation;
-        let mut bills: Vec<Bill> = items
+        let (response, raw) = split(self.client.fetch(&self.api_key, &endpoint)?);
+        let items = &response.sponsored_legislation;
+        let bills: Vec<Bill> = items
             .iter()
             .filter_map(|item| {
                 let bill = Bill::from_sponsored(item);
@@ -75,10 +96,19 @@ impl Legis {
             bills.len(),
             items.len()
         );
-        bills.sort_by_key(|bill| Reverse(bill.introduced));
-        Ok(Cached {
+        Ok(Sourced {
             value: bills,
-            as_of: Timestamp::now(),
+            raw: vec![raw],
         })
     }
+}
+
+fn split<T>(fetched: Fetched<T>) -> (T, Raw) {
+    let Fetched {
+        url,
+        status,
+        body,
+        value,
+    } = fetched;
+    (value, Raw { url, status, body })
 }

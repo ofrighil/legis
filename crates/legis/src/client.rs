@@ -17,6 +17,7 @@ pub struct Client {
 #[derive(Debug)]
 pub struct Fetched<T> {
     pub url: String,
+    pub status: u16,
     pub body: Vec<u8>,
     pub value: T,
 }
@@ -47,6 +48,7 @@ impl Client {
         let value = decode::<E>(&req.url, &resp)?;
         Ok(Fetched {
             url: req.url,
+            status: resp.status,
             body: resp.body,
             value,
         })
