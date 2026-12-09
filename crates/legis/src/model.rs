@@ -90,7 +90,10 @@ impl Member {
                 })
             })
             .collect::<Result<Vec<_>, ModelError>>()?;
-        let chamber = latest(&id, &terms)?.chamber;
+        let latest = latest(&id, &terms)?;
+        let chamber = latest.chamber;
+        // The current list can include a member whose last term has ended.
+        let is_current = latest.end_year.is_none();
         let state = parse_state(&id, &item.state)?;
         let name = item
             .name
@@ -108,7 +111,7 @@ impl Member {
             chamber,
             image_url: item.depiction.as_ref().and_then(|d| d.image_url.clone()),
             terms,
-            is_current: true,
+            is_current,
             details: None,
         })
     }
@@ -127,7 +130,9 @@ impl Member {
                 })
             })
             .collect::<Result<Vec<_>, ModelError>>()?;
-        let chamber = latest(&id, &terms)?.chamber;
+        let latest = latest(&id, &terms)?;
+        let chamber = latest.chamber;
+        let is_current = detail.current_member && latest.end_year.is_none();
         let member_type = detail
             .terms
             .last()
@@ -152,7 +157,7 @@ impl Member {
             chamber,
             image_url: detail.depiction.as_ref().and_then(|d| d.image_url.clone()),
             terms,
-            is_current: detail.current_member,
+            is_current,
             details: Some(MemberDetails {
                 honorific: detail.honorific_name.clone(),
                 party_code: current_party.party_abbreviation.clone(),

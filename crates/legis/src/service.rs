@@ -60,6 +60,15 @@ impl Source for Legis {
             .flat_map(|page| &page.members)
             .map(Member::from_list)
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let members = members
+            .into_iter()
+            .filter(|m| {
+                if !m.is_current {
+                    debug!("{}: listed as current, but their last term has ended", m.id);
+                }
+                m.is_current
+            })
+            .collect();
         Ok(Sourced {
             value: members,
             raw,
