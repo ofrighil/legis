@@ -87,6 +87,34 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    // From the all-members list: adds members the cache doesn't have and never
+    // touches an existing row. Returns whether the member was added.
+    pub fn insert_member_from_list(&self, member: &Member, now: Timestamp) -> Result<bool> {
+        let added = self.conn.execute(
+            "INSERT INTO members (
+               bioguide_id, name, name_inverted, party_name, state_code, district,
+               chamber, image_url, is_current, left_office_detected_at, fetched_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10)
+             ON CONFLICT (bioguide_id) DO NOTHING",
+            params![
+                member.id.as_ref(),
+                member.name,
+                member.name_inverted,
+                member.party.as_str(),
+                member.state.code(),
+                member.district,
+                member.chamber.as_str(),
+                member.image_url,
+                member.is_current,
+                now.as_second(),
+            ],
+        )? == 1;
+        if added {
+            self.replace_terms(member)?;
+        }
+        Ok(added)
+    }
+
     pub fn upsert_member_detail(&self, member: &Member, now: Timestamp) -> Result<()> {
         let details = member.details.as_ref().ok_or_else(|| {
             legis::error::Error::from(ModelError::Missing {

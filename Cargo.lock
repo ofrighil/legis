@@ -1353,6 +1353,7 @@ dependencies = [
  "log",
  "serde",
  "thiserror",
+ "unicode-normalization",
  "ureq",
 ]
 

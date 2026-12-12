@@ -1,5 +1,5 @@
 use jiff::{SignedDuration, Timestamp};
-use legis::model::{Bill, Member};
+use legis::model::{Bill, Member, NameQuery};
 use legis::service::{Legis, Snapshot, Source};
 use legis_core::ids::BioguideId;
 use log::debug;
@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 const MEMBERS_TTL: SignedDuration = SignedDuration::from_hours(7 * 24);
 const DEFAULT_TTL: SignedDuration = SignedDuration::from_hours(24);
 const CURRENT_MEMBERS: &str = "members:current";
+const ALL_MEMBERS: &str = "members:all";
 
 pub struct Store<S = Legis> {
     db: Db,
@@ -42,6 +43,38 @@ impl<S: Source> Store<S> {
         Ok(Snapshot {
             value: members.into_iter().map(|stored| stored.value).collect(),
             as_of,
+        })
+    }
+
+    // Searches every member, current or not. The current list is refreshed first,
+    // so members already cached keep their is_current and the all-members list
+    // only adds the rest.
+    pub fn search(&mut self, query: &NameQuery) -> Result<Snapshot<Vec<Member>>> {
+        let now = now();
+        let cached = self.db.collection(CURRENT_MEMBERS)?;
+        let current_at = match self.cache_hit("current members", cached, MEMBERS_TTL, now)? {
+            Some(at) => at,
+            None => {
+                self.store_current_members(now)?;
+                now
+            }
+        };
+        let cached = self.db.collection(ALL_MEMBERS)?;
+        let all_at = match self.cache_hit("all members", cached, MEMBERS_TTL, now)? {
+            Some(at) => at,
+            None => {
+                self.store_all_members(now)?;
+                now
+            }
+        };
+        let members = self.db.members(false)?;
+        Ok(Snapshot {
+            value: members
+                .into_iter()
+                .map(|stored| stored.value)
+                .filter(|member| query.matches(member))
+                .collect(),
+            as_of: current_at.min(all_at),
         })
     }
 
@@ -135,6 +168,26 @@ impl<S: Source> Store<S> {
             debug!("{departed} members no longer current");
             w.set_collection(CURRENT_MEMBERS, now)?;
             Ok(members.len())
+        })
+    }
+
+    fn store_all_members(&mut self, now: Timestamp) -> Result<usize> {
+        let source = self.source.as_mut().ok_or(Error::Offline)?;
+        let sourced = source.all_members()?;
+        self.db.write(|w| {
+            for raw in &sourced.raw {
+                w.put_raw(raw, now)?;
+            }
+            let mut added = 0;
+            for member in &sourced.value {
+                added += usize::from(w.insert_member_from_list(member, now)?);
+            }
+            debug!(
+                "{added} of {} members added to the cache",
+                sourced.value.len()
+            );
+            w.set_collection(ALL_MEMBERS, now)?;
+            Ok(added)
         })
     }
 

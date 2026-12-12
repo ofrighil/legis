@@ -25,4 +25,5 @@ typst = "0.15.1"
 typst-assets = { version = "0.15.1", features = ["fonts"] }
 typst-layout = "0.15.1"
 typst-pdf = "0.15.1"
+unicode-normalization = "0.1.26"
 ureq = "3.5.1"

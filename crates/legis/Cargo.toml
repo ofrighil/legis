@@ -11,4 +11,5 @@ legis-core.workspace = true
 log.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true
 ureq.workspace = true

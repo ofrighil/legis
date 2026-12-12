@@ -5,6 +5,8 @@ use legis_core::name::Name;
 use legis_core::party::Party;
 use legis_core::state::{State, StateError};
 use serde::Serialize;
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModelError {
@@ -173,6 +175,31 @@ impl Member {
             }),
         })
     }
+}
+
+// Every word of the query must appear in the member's name, ignoring case and accents.
+#[derive(Clone, Debug)]
+pub struct NameQuery {
+    words: Vec<String>,
+}
+
+impl NameQuery {
+    pub fn new(query: &str) -> Option<Self> {
+        let words: Vec<String> = fold(query).split_whitespace().map(str::to_owned).collect();
+        (!words.is_empty()).then_some(Self { words })
+    }
+
+    pub fn matches(&self, member: &Member) -> bool {
+        let name = fold(&format!("{} {}", member.name, member.name_inverted));
+        self.words.iter().all(|word| name.contains(word.as_str()))
+    }
+}
+
+fn fold(s: &str) -> String {
+    s.nfd()
+        .filter(|&c| !is_combining_mark(c))
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 impl Bill {

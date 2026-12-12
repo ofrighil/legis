@@ -32,6 +32,8 @@ pub struct Sourced<T> {
 
 pub trait Source {
     fn current_members(&mut self) -> Result<Sourced<Vec<Member>>>;
+    // Every member, current or not; is_current follows the model's rule.
+    fn all_members(&mut self) -> Result<Sourced<Vec<Member>>>;
     fn member(&mut self, id: &BioguideId) -> Result<Sourced<Member>>;
     fn sponsored(&mut self, id: &BioguideId) -> Result<Sourced<Vec<Bill>>>;
 }
@@ -45,12 +47,10 @@ impl Legis {
     pub fn new(client: Client, api_key: ApiKey) -> Self {
         Self { client, api_key }
     }
-}
 
-impl Source for Legis {
-    fn current_members(&mut self) -> Result<Sourced<Vec<Member>>> {
+    fn list_members(&mut self, current_member: bool) -> Result<Sourced<Vec<Member>>> {
         let list = member::List {
-            current_member: true,
+            current_member,
             page: Page::default(),
         };
         let pages = self.client.fetch_all(&self.api_key, &list)?;
@@ -60,7 +60,17 @@ impl Source for Legis {
             .flat_map(|page| &page.members)
             .map(Member::from_list)
             .collect::<std::result::Result<Vec<_>, _>>()?;
-        let members = members
+        Ok(Sourced {
+            value: members,
+            raw,
+        })
+    }
+}
+
+impl Source for Legis {
+    fn current_members(&mut self) -> Result<Sourced<Vec<Member>>> {
+        let Sourced { value, raw } = self.list_members(true)?;
+        let members = value
             .into_iter()
             .filter(|m| {
                 if !m.is_current {
@@ -73,6 +83,10 @@ impl Source for Legis {
             value: members,
             raw,
         })
+    }
+
+    fn all_members(&mut self) -> Result<Sourced<Vec<Member>>> {
+        self.list_members(false)
     }
 
     fn member(&mut self, id: &BioguideId) -> Result<Sourced<Member>> {

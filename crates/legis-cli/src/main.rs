@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use legis::client::Client;
-use legis::model::{Bill, Member, ordinal};
+use legis::model::{Bill, Member, NameQuery, ordinal};
 use legis::service::{Legis, Snapshot, Source, Sourced};
 use legis_cache::db::Db;
 use legis_cache::store::Store;
@@ -44,6 +44,14 @@ enum Command {
     /// List current members of one chamber
     Members {
         chamber: ChamberArg,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Search members by name, current or former
+    Search {
+        /// Words from the name, in any order; case and accents are ignored
+        #[arg(required = true)]
+        name: Vec<String>,
         #[arg(long)]
         json: bool,
     },
@@ -89,6 +97,10 @@ enum CliError {
     NoDataDir,
     #[error("refresh fills the cache; drop --no-cache")]
     RefreshWithoutCache,
+    #[error("give a name to search for")]
+    EmptyName,
+    #[error("no member matches {0:?}")]
+    NoMatch(String),
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -176,6 +188,17 @@ impl Backend {
         Ok(match self {
             Backend::Cache(store) => store.current_members()?,
             Backend::Direct(legis) => now(legis.current_members()?),
+        })
+    }
+
+    fn search(&mut self, query: &NameQuery) -> Result<Snapshot<Vec<Member>>, CliError> {
+        Ok(match self {
+            Backend::Cache(store) => store.search(query)?,
+            Backend::Direct(legis) => {
+                let mut all = now(legis.all_members()?);
+                all.value.retain(|member| query.matches(member));
+                all
+            }
         })
     }
 
@@ -307,6 +330,28 @@ fn run(backend: &mut Backend, command: Command) -> Result<Vec<String>, CliError>
                 render_members(&mut out, &members, chamber);
             }
         }
+        Command::Search { name, json } => {
+            let name = name.join(" ");
+            let query = NameQuery::new(&name).ok_or(CliError::EmptyName)?;
+            let mut found = backend.search(&query)?;
+            if found.value.is_empty() {
+                return Err(CliError::NoMatch(name));
+            }
+            // Current members first, then the most recently serving.
+            found.value.sort_by_cached_key(|m| {
+                let last = m.terms.last().map(|t| t.end_year.unwrap_or(u16::MAX));
+                (
+                    Reverse(m.is_current),
+                    Reverse(last),
+                    m.name_inverted.clone(),
+                )
+            });
+            if json {
+                render_json(&mut out, &found);
+            } else {
+                render_found(&mut out, &found.value);
+            }
+        }
         Command::Member { id, json } => {
             let member = backend.member(&id)?;
             if json {
@@ -377,6 +422,47 @@ fn render_members(out: &mut Vec<String>, members: &[Member], chamber: Chamber) {
         ),
     };
     render_table(out, header, right, &rows);
+}
+
+fn render_found(out: &mut Vec<String>, members: &[Member]) {
+    let rows: Vec<Vec<String>> = members
+        .iter()
+        .map(|m| {
+            vec![
+                m.id.to_string(),
+                m.name.clone(),
+                m.state.code().to_string(),
+                m.party.as_str().to_string(),
+                served(m),
+            ]
+        })
+        .collect();
+    render_table(out, &["ID", "Name", "State", "Party", "Served"], &[], &rows);
+}
+
+// The latest unbroken run of terms in one chamber, e.g. "Senate 2019–2025".
+fn served(m: &Member) -> String {
+    let Some(last) = m.terms.last() else {
+        return String::new();
+    };
+    let start = m
+        .terms
+        .iter()
+        .rev()
+        .take_while(|t| t.chamber == last.chamber)
+        .map(|t| t.start_year)
+        .min()
+        .unwrap_or(last.start_year);
+    let end = match (m.is_current, last.end_year) {
+        (true, _) => "present".to_string(),
+        (false, Some(end)) => end.to_string(),
+        (false, None) => String::new(),
+    };
+    let chamber = match last.chamber {
+        Chamber::House => "House",
+        Chamber::Senate => "Senate",
+    };
+    format!("{chamber} {start}–{end}")
 }
 
 fn render_table(out: &mut Vec<String>, header: &[&str], right: &[usize], rows: &[Vec<String>]) {
